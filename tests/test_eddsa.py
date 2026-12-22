@@ -14,7 +14,8 @@ from crypto.eddsa import (
     sign,
     verify,
 )
-from crypto.edwards import IDENTITY, ORDER
+from crypto.curve_params import ED25519_P
+from crypto.edwards import IDENTITY, ORDER, EdwardsPoint
 
 # Official RFC 8032 Section 7.1 test vectors for Ed25519 (verbatim hex from RFC text).
 RFC8032_VECTORS = [
@@ -248,3 +249,15 @@ def test_invalid_seed_length_rejected() -> None:
         derive_keypair(b"\x00" * 31)
     with pytest.raises(ValueError):
         sign(b"msg", b"\x00" * 33)
+
+
+def test_reject_small_order_public_keys() -> None:
+    # Public key = identity encoding, signature = identity || 32 zero bytes
+    identity_enc = IDENTITY.encode()
+    trivial_sig = identity_enc + b"\x00" * 32
+    assert not verify(b"any message", trivial_sig, identity_enc)
+    assert not verify(b"", trivial_sig, identity_enc)
+
+    # Order-2 point (0, p - 1) must also be rejected (8 * A == IDENTITY)
+    order_2_enc = EdwardsPoint.from_affine(0, ED25519_P - 1).encode()
+    assert not verify(b"any message", order_2_enc + b"\x00" * 32, order_2_enc)

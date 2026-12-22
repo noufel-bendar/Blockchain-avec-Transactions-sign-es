@@ -43,7 +43,6 @@ A from-scratch Python 3 implementation of a small proof-of-work blockchain whose
 │   ├── test_eddsa.py       # All 5 official RFC 8032 §7.1 vectors, byte-identical PyNaCl cross-check
 │   ├── test_blockchain.py  # Merkle roots, PoW, mixed chain, negative tests, tamper-anywhere byte flip
 │   └── test_attacks.py     # Automated assertions for all attacks and mitigations
-├── report/                 # Written report sources (separate from code deliverables)
 ├── pyproject.toml          # Dependencies and pytest configuration
 └── .gitignore              # Git ignore rules for Python and LaTeX artifacts
 ```
@@ -76,7 +75,7 @@ pip install -e ".[dev]"
 
 ## Running the Test Suite
 
-Run all **82 unit, vector, blockchain, and attack tests** from the repository root with one command:
+Run all **86 unit, vector, blockchain, and attack tests** from the repository root with one command:
 
 ```bash
 pytest

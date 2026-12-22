@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 
-from crypto.edwards import B, ORDER, EdwardsPoint
+from crypto.edwards import B, IDENTITY, ORDER, EdwardsPoint
 
 SEED_BYTES = 32
 PUBLIC_KEY_BYTES = 32
@@ -122,6 +122,10 @@ def verify(message: bytes, signature: bytes, public_key: bytes) -> bool:
         r_point = EdwardsPoint.decode(r_bytes)
         a_point = EdwardsPoint.decode(pub_bytes)
     except ValueError:
+        return False
+
+    # Reject small-order public keys (order dividing cofactor h = 8)
+    if 8 * a_point == IDENTITY:
         return False
 
     k_hash = hashlib.sha512(r_bytes + pub_bytes + message).digest()

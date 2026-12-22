@@ -11,14 +11,15 @@ Every transaction has a single canonical byte representation produced by
 - integer numeric fields (``amount``, ``tx_nonce``, ``timestamp`` — no floats)
 - lowercase hexadecimal strings for ``sender``, ``recipient``, and ``signature``
 
-``signing_payload(tx)`` encodes the 6 unsigned fields::
+``signing_payload(tx)`` encodes the 7 unsigned fields::
 
-    {"amount":<int>,"recipient":"<hex>","scheme":"<ecdsa|eddsa>",
+    {"amount":<int>,"chain_id":<int>,"recipient":"<hex>","scheme":"<ecdsa|eddsa>",
      "sender":"<hex>","timestamp":<int>,"tx_nonce":<int>}
 
 The exact same canonical encoder is used for ``tx.serialize()`` (adding the
 ``"signature"`` field) and ``tx.tx_hash()`` (``SHA-256(tx.serialize())``).
-Binding ``"scheme"`` inside the signed payload prevents cross-scheme confusion.
+Binding ``"scheme"`` and ``"chain_id"`` inside the signed payload prevents
+cross-scheme confusion and cross-chain replay attacks.
 
 Public key & signature encodings:
 - ``"ecdsa"`` (secp256k1):
@@ -40,6 +41,7 @@ from crypto import ecdsa, eddsa
 from crypto.weierstrass import ORDER as SECP256K1_ORDER, Point
 
 VALID_SCHEMES = frozenset({"ecdsa", "eddsa"})
+DEFAULT_CHAIN_ID = 1
 
 
 def canonical_json(obj: dict[str, Any]) -> bytes:
@@ -102,6 +104,7 @@ class Transaction:
     timestamp: int
     scheme: str
     signature: Optional[str] = None
+    chain_id: int = DEFAULT_CHAIN_ID
 
     def payload_dict(self) -> dict[str, Any]:
         """Return the unsigned transaction fields as a plain dictionary."""
@@ -112,6 +115,7 @@ class Transaction:
             "tx_nonce": self.tx_nonce,
             "timestamp": self.timestamp,
             "scheme": self.scheme,
+            "chain_id": self.chain_id,
         }
 
     def signing_payload(self) -> bytes:
@@ -140,7 +144,16 @@ class Transaction:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Transaction:
         """Reconstruct a ``Transaction`` from a dictionary, validating schema."""
-        required_keys = {"sender", "recipient", "amount", "tx_nonce", "timestamp", "scheme", "signature"}
+        required_keys = {
+            "sender",
+            "recipient",
+            "amount",
+            "tx_nonce",
+            "timestamp",
+            "scheme",
+            "chain_id",
+            "signature",
+        }
         if not isinstance(data, dict) or set(data.keys()) != required_keys:
             raise ValueError("Invalid transaction dictionary keys")
         if not (isinstance(data["sender"], str) and isinstance(data["recipient"], str)):
@@ -149,8 +162,10 @@ class Transaction:
             _is_strict_int(data["amount"])
             and _is_strict_int(data["tx_nonce"])
             and _is_strict_int(data["timestamp"])
+            and _is_strict_int(data["chain_id"])
+            and data["chain_id"] > 0
         ):
-            raise ValueError("amount, tx_nonce, and timestamp must be integers")
+            raise ValueError("amount, tx_nonce, timestamp must be ints and chain_id a positive int")
         if not isinstance(data["scheme"], str):
             raise ValueError("scheme must be a string")
         if data["signature"] is not None and not isinstance(data["signature"], str):
@@ -164,17 +179,23 @@ class Transaction:
             timestamp=data["timestamp"],
             scheme=data["scheme"],
             signature=data["signature"],
+            chain_id=data["chain_id"],
         )
 
 
 def sign_transaction(tx: Transaction, private_key: int | bytes) -> Transaction:
-    """Sign ``tx`` according to ``tx.scheme`` and return a new signed ``Transaction``."""
+    """Sign ``tx`` according to ``tx.scheme`` and return a new signed ``Transaction``.
+
+    For ECDSA transactions, ``ecdsa.low_s()`` is applied automatically to emit
+    canonical low-``s`` signatures (raw ``crypto.ecdsa.sign()`` remains unchanged
+    so RFC 6979 test vectors match verbatim).
+    """
     payload = tx.signing_payload()
 
     if tx.scheme == "ecdsa":
         if not isinstance(private_key, int) or isinstance(private_key, bool):
             raise TypeError("ECDSA private_key must be an int scalar")
-        sig_hex = encode_ecdsa_signature(ecdsa.sign(payload, private_key))
+        sig_hex = encode_ecdsa_signature(ecdsa.low_s(ecdsa.sign(payload, private_key)))
     elif tx.scheme == "eddsa":
         if not isinstance(private_key, (bytes, bytearray)) or len(private_key) != 32:
             raise TypeError("EdDSA private_key must be a 32-byte seed")
@@ -190,20 +211,28 @@ def sign_transaction(tx: Transaction, private_key: int | bytes) -> Transaction:
         timestamp=tx.timestamp,
         scheme=tx.scheme,
         signature=sig_hex,
+        chain_id=tx.chain_id,
     )
 
 
-def verify_transaction(tx: Transaction, *, enforce_low_s: bool = False) -> bool:
+def verify_transaction(
+    tx: Transaction,
+    *,
+    enforce_low_s: bool = False,
+    expected_chain_id: Optional[int] = None,
+) -> bool:
     """Verify ``tx`` by dispatching on ``tx.scheme`` over its canonical payload.
 
     Args:
         tx: Transaction to verify.
         enforce_low_s: When ``True``, reject ECDSA signatures with
             ``s > SECP256K1_ORDER // 2`` to block ``(r, n - s)`` malleability.
+        expected_chain_id: When provided, reject transactions whose
+            ``chain_id`` does not match this value.
 
     Returns ``False`` (rather than raising) for malformed keys, signatures,
-    unsupported schemes, non-positive amounts, negative nonces, or failed
-    cryptographic verification.
+    unsupported schemes, non-positive amounts, negative nonces, mismatched
+    ``chain_id``, or failed cryptographic verification.
     """
     if not isinstance(tx, Transaction):
         return False
@@ -214,6 +243,10 @@ def verify_transaction(tx: Transaction, *, enforce_low_s: bool = False) -> bool:
     if not (_is_strict_int(tx.tx_nonce) and tx.tx_nonce >= 0):
         return False
     if not _is_strict_int(tx.timestamp):
+        return False
+    if not (_is_strict_int(tx.chain_id) and tx.chain_id > 0):
+        return False
+    if expected_chain_id is not None and tx.chain_id != expected_chain_id:
         return False
     if not isinstance(tx.sender, str) or not isinstance(tx.recipient, str):
         return False

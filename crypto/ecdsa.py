@@ -189,7 +189,10 @@ def verify(
 
     Explicitly rejects invalid signature ranges (``r == 0``, ``s == 0``,
     ``r >= order``, ``s >= order``), invalid public keys (infinity, off-curve,
-    wrong curve parameters, or wrong subgroup order), and ``u1*G + u2*Q == O``.
+    or wrong curve parameters), and ``u1*G + u2*Q == O``.
+    For cofactor-1 prime-order curves (``secp256k1``, ``P-256``), every
+    non-infinity point on the curve already has exact order ``order``, so a
+    separate ``order * public_key`` scalar multiplication is unnecessary.
     Does *not* enforce low-``s``; use ``low_s()`` explicitly if needed.
     """
     if not isinstance(message, (bytes, bytearray)):
@@ -215,8 +218,6 @@ def verify(
         or public_key.b != generator.b
         or not public_key.is_on_curve()
     ):
-        return False
-    if not (order * public_key).is_infinity:
         return False
 
     digest = hash_func(message).digest()

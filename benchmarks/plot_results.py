@@ -34,16 +34,17 @@ def plot_crypto_timings() -> Path:
         ("ecdsa", "python-ecdsa", "ECDSA\n(py-ecdsa)"),
         ("ecdsa", "cryptography", "ECDSA\n(OpenSSL)"),
         ("eddsa", "scratch", "EdDSA\n(scratch)"),
+        ("eddsa", "cryptography", "EdDSA\n(OpenSSL)"),
         ("eddsa", "pynacl", "EdDSA\n(PyNaCl)"),
     ]
     ops = ["keygen", "sign", "verify"]
     lookup = {(r["scheme"], r["implementation"], r["operation"]): r for r in rows}
 
     x = np.arange(len(labels))
-    width = 0.26
+    width = 0.25
     colors = {"keygen": "#4C72B0", "sign": "#DD8452", "verify": "#55A868"}
 
-    fig, ax = plt.subplots(figsize=(10, 5.5))
+    fig, ax = plt.subplots(figsize=(11, 5.5))
     for i, op in enumerate(ops):
         means = [float(lookup[(s, impl, op)]["mean_ms"]) for s, impl, _ in labels]
         stdevs = [float(lookup[(s, impl, op)]["stdev_ms"]) for s, impl, _ in labels]

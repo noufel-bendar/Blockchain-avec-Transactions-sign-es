@@ -24,6 +24,7 @@ import ecdsa as ecdsa_lib
 import nacl.signing
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from crypto import ecdsa, eddsa
 from crypto.weierstrass import G, ORDER
@@ -131,7 +132,16 @@ def run_benchmarks(iterations: int = ITERATIONS, warmup: int = WARMUP) -> list[d
     record("eddsa", "scratch", "sign", lambda: eddsa.sign(next_msg(), ed_seed))
     record("eddsa", "scratch", "verify", lambda: eddsa.verify(ed_msg, ed_sig, ed_pub))
 
-    # 5. Reference PyNaCl (libsodium-backed C implementation)
+    # 5. Reference cryptography (OpenSSL-backed Ed25519)
+    cg_ed_priv = Ed25519PrivateKey.from_private_bytes(ed_seed)
+    cg_ed_pub = cg_ed_priv.public_key()
+    cg_ed_sig = cg_ed_priv.sign(ed_msg)
+
+    record("eddsa", "cryptography", "keygen", lambda: Ed25519PrivateKey.generate())
+    record("eddsa", "cryptography", "sign", lambda: cg_ed_priv.sign(next_msg()))
+    record("eddsa", "cryptography", "verify", lambda: cg_ed_pub.verify(cg_ed_sig, ed_msg))
+
+    # 6. Reference PyNaCl (libsodium-backed C implementation)
     nacl_sk = nacl.signing.SigningKey(ed_seed)
     nacl_vk = nacl_sk.verify_key
     nacl_sig = nacl_sk.sign(ed_msg).signature

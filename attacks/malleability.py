@@ -85,7 +85,7 @@ def run_demo() -> dict[str, bool]:
     )
     assert tx_low.tx_hash() != tx_mall.tx_hash()
 
-    # Insecure chain (enforce_low_s=False) accepts the malleable transaction
+    # Insecure chain (must explicitly disable enforce_low_s) accepts the malleable tx
     chain_insecure = Blockchain(
         difficulty=4, initial_balances={alice_pub: 100, bob_pub: 0}, enforce_low_s=False
     )
@@ -93,9 +93,9 @@ def run_demo() -> dict[str, bool]:
     chain_insecure.mine_pending_transactions(timestamp=1_700_000_101)
     insecure_chain_valid = chain_insecure.validate_chain()
 
-    # Hardened chain (enforce_low_s=True) rejects the malleable twin, accepts low-s
+    # Hardened chain (enforce_low_s=True is now the default) rejects the malleable twin
     chain_hardened = Blockchain(
-        difficulty=4, initial_balances={alice_pub: 100, bob_pub: 0}, enforce_low_s=True
+        difficulty=4, initial_balances={alice_pub: 100, bob_pub: 0}
     )
     mall_verify_after = verify_transaction(tx_mall, enforce_low_s=True)
     mall_accepted_after = chain_hardened.submit_transaction(tx_mall)

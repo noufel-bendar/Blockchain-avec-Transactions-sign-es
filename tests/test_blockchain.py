@@ -16,12 +16,15 @@ from blockchain.block import (
 from blockchain.chain import Blockchain
 from blockchain.merkle import EMPTY_MERKLE_ROOT, build_merkle_tree, merkle_root
 from blockchain.transaction import (
+    DEFAULT_CHAIN_ID,
     Transaction,
+    decode_ecdsa_signature,
     encode_ecdsa_pubkey,
     sign_transaction,
     verify_transaction,
 )
 from crypto import ecdsa, eddsa
+from crypto.weierstrass import ORDER as SECP256K1_ORDER
 
 
 def _sha256(data: bytes) -> bytes:
@@ -144,11 +147,141 @@ def test_mined_block_satisfies_difficulty(difficulty: int) -> None:
 def test_canonical_signing_payload_is_deterministic() -> None:
     tx = Transaction("aa" * 32, "bb" * 32, amount=7, tx_nonce=0, timestamp=42, scheme="eddsa")
     expected = (
-        f'{{"amount":7,"recipient":"{"bb" * 32}","scheme":"eddsa",'
+        f'{{"amount":7,"chain_id":{DEFAULT_CHAIN_ID},"recipient":"{"bb" * 32}","scheme":"eddsa",'
         f'"sender":"{"aa" * 32}","timestamp":42,"tx_nonce":0}}'
     ).encode("utf-8")
     assert tx.signing_payload() == expected
     assert tx.serialize(include_signature=False) == expected
+
+
+def test_sign_transaction_enforces_low_s_and_chain_default() -> None:
+    a_priv, a_pub_pt = ecdsa.generate_keypair()
+    a_pub = encode_ecdsa_pubkey(a_pub_pt)
+    _, b_pub_pt = ecdsa.generate_keypair()
+    b_pub = encode_ecdsa_pubkey(b_pub_pt)
+
+    chain = Blockchain(difficulty=4, initial_balances={a_pub: 100})
+    assert chain.enforce_low_s is True
+
+    for i in range(10):
+        tx = sign_transaction(
+            Transaction(a_pub, b_pub, amount=1, tx_nonce=i, timestamp=2000 + i, scheme="ecdsa"),
+            a_priv,
+        )
+        assert tx.signature is not None
+        _, s = decode_ecdsa_signature(tx.signature)
+        assert 1 <= s <= SECP256K1_ORDER // 2
+
+
+def test_reject_wrong_chain_id() -> None:
+    chain, accts, _, _ = _build_valid_chain(difficulty=4)
+    a_priv, a_pub, _ = accts["alice"]
+    _, c_pub, _ = accts["carol"]
+
+    foreign_tx = sign_transaction(
+        Transaction(
+            a_pub,
+            c_pub,
+            amount=5,
+            tx_nonce=1,
+            timestamp=1050,
+            scheme="ecdsa",
+            chain_id=chain.chain_id + 99,
+        ),
+        a_priv,
+    )
+    assert verify_transaction(foreign_tx)
+    assert not verify_transaction(foreign_tx, expected_chain_id=chain.chain_id)
+    assert not chain.submit_transaction(foreign_tx)
+
+    bad_block = Block(
+        index=len(chain.blocks),
+        prev_hash=chain.blocks[-1].block_hash_hex(),
+        merkle_root=compute_transactions_merkle_root([foreign_tx]),
+        timestamp=1051,
+        difficulty=chain.difficulty,
+        pow_nonce=0,
+        transactions=[foreign_tx],
+    )
+    mine_block(bad_block, chain.difficulty)
+    chain.blocks.append(bad_block)
+    assert not chain.validate_chain()
+
+
+def test_deserialize_rejects_rewritten_genesis_balances_or_difficulty() -> None:
+    chain, accts, _, _ = _build_valid_chain(difficulty=4)
+    _, a_pub, _ = accts["alice"]
+    trusted_genesis = chain.blocks[0].block_hash_hex()
+    trusted_diff = chain.difficulty
+
+    # 1. Rewrite initial_balances and re-mine Block 0 + Block 1
+    from blockchain.chain import genesis_prev_hash
+
+    forged_balances = dict(chain.initial_balances)
+    forged_balances[a_pub] = 999_999
+    forged_chain = Blockchain(
+        difficulty=trusted_diff,
+        initial_balances=forged_balances,
+        create_genesis=False,
+        chain_id=chain.chain_id,
+    )
+    b0 = Block(
+        index=0,
+        prev_hash=genesis_prev_hash(forged_balances),
+        merkle_root=chain.blocks[0].merkle_root,
+        timestamp=chain.blocks[0].timestamp,
+        difficulty=trusted_diff,
+        pow_nonce=0,
+        transactions=[],
+    )
+    mine_block(b0, trusted_diff)
+    b1 = Block(
+        index=1,
+        prev_hash=b0.block_hash_hex(),
+        merkle_root=chain.blocks[1].merkle_root,
+        timestamp=chain.blocks[1].timestamp,
+        difficulty=trusted_diff,
+        pow_nonce=0,
+        transactions=list(chain.blocks[1].transactions),
+    )
+    mine_block(b1, trusted_diff)
+    forged_chain.blocks = [b0, b1]
+
+    with pytest.raises(ValueError):
+        Blockchain.deserialize(
+            forged_chain.serialize(),
+            expected_genesis_hash=trusted_genesis,
+            expected_difficulty=trusted_diff,
+        )
+    # Also rejected by validate_chain() when checked against the trusted genesis hash
+    assert not forged_chain.validate_chain(expected_genesis_hash=trusted_genesis)
+
+    # 2. Rewrite difficulty = 0 and re-mine
+    zero_diff_chain = Blockchain(
+        difficulty=0,
+        initial_balances=chain.initial_balances,
+        genesis_timestamp=chain.blocks[0].timestamp,
+        chain_id=chain.chain_id,
+    )
+    z1 = Block(
+        index=1,
+        prev_hash=zero_diff_chain.blocks[0].block_hash_hex(),
+        merkle_root=chain.blocks[1].merkle_root,
+        timestamp=chain.blocks[1].timestamp,
+        difficulty=0,
+        pow_nonce=0,
+        transactions=list(chain.blocks[1].transactions),
+    )
+    mine_block(z1, 0)
+    zero_diff_chain.blocks.append(z1)
+
+    with pytest.raises(ValueError):
+        Blockchain.deserialize(
+            zero_diff_chain.serialize(),
+            expected_genesis_hash=trusted_genesis,
+            expected_difficulty=trusted_diff,
+        )
+    assert not zero_diff_chain.validate_chain(expected_genesis_hash=trusted_genesis)
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +474,13 @@ def test_negative_insufficient_pow_and_bad_merkle_root() -> None:
 def test_tamper_anywhere_in_serialized_chain() -> None:
     chain, _, _, _ = _build_valid_chain(difficulty=8)
     serialized = chain.serialize()
-    round_tripped = Blockchain.deserialize(serialized)
+    trusted_genesis = chain.blocks[0].block_hash_hex()
+    trusted_diff = chain.difficulty
+    round_tripped = Blockchain.deserialize(
+        serialized,
+        expected_genesis_hash=trusted_genesis,
+        expected_difficulty=trusted_diff,
+    )
     assert round_tripped.validate_chain()
 
     rejected_by_validate = 0
@@ -354,7 +493,11 @@ def test_tamper_anywhere_in_serialized_chain() -> None:
         tampered = bytearray(serialized)
         tampered[i] ^= 0x01
         try:
-            candidate = Blockchain.deserialize(bytes(tampered))
+            candidate = Blockchain.deserialize(
+                bytes(tampered),
+                expected_genesis_hash=trusted_genesis,
+                expected_difficulty=trusted_diff,
+            )
         except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
             rejected_by_parse += 1
             continue

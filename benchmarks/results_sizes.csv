@@ -1,5 +1,5 @@
 scheme,private_key_bytes,public_key_bytes,signature_bytes,notes
 ECDSA (secp256k1) - project raw,32,64,64,"raw x||y (no 0x04 prefix), raw r||s"
-ECDSA (secp256k1) - SEC1 uncompressed + DER,32,65,70,0x04||x||y; DER observed 70-72 B
+ECDSA (secp256k1) - SEC1 uncompressed + DER,32,65,71,0x04||x||y; DER observed 70-72 B
 ECDSA (secp256k1) - SEC1 compressed + raw,32,33,64,(0x02|0x03)||x; raw r||s
 EdDSA (Ed25519),32,32,64,"RFC 8032 seed, compressed y+sign, R||S"

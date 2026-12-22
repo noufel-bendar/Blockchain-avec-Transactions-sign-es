@@ -54,14 +54,24 @@ class WorldState:
         verify_sig: bool = True,
         check_nonce: bool = True,
         enforce_low_s: bool = False,
+        expected_chain_id: Optional[int] = None,
     ) -> tuple[bool, str]:
         """Validate and apply ``tx`` to this state.
 
         Returns ``(True, "ok")`` on success, or ``(False, reason)`` leaving the
         state unmodified on any validation error (invalid signature, wrong
-        nonce, or insufficient balance).
+        ``chain_id``, wrong nonce, or insufficient balance).
         """
-        if verify_sig and not verify_transaction(tx, enforce_low_s=enforce_low_s):
+        if expected_chain_id is not None and tx.chain_id != expected_chain_id:
+            return (
+                False,
+                f"invalid chain_id: expected {expected_chain_id}, got {tx.chain_id}",
+            )
+        if verify_sig and not verify_transaction(
+            tx,
+            enforce_low_s=enforce_low_s,
+            expected_chain_id=expected_chain_id,
+        ):
             return False, "invalid transaction signature or format"
 
         sender_acct = self._accounts.get(tx.sender)
