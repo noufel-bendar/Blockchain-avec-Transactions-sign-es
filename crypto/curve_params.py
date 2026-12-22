@@ -1,0 +1,44 @@
+"""Standard domain parameters for secp256k1 (SEC 2) and Ed25519 (RFC 8032)."""
+
+from __future__ import annotations
+
+# ---------------------------------------------------------------------------
+# secp256k1 — short Weierstrass curve: y^2 ≡ x^3 + a*x + b (mod p)
+# Source: SEC 2 v2, Section 2.4.1
+# ---------------------------------------------------------------------------
+SECP256K1_P: int = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEFFFFFC2F
+SECP256K1_A: int = 0
+SECP256K1_B: int = 7
+SECP256K1_N: int = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141
+SECP256K1_GX: int = 0x79BE667EF9DCBBAC55A06295CE870B07029BFCDB2DCE28D959F2815B16F81798
+SECP256K1_GY: int = 0x483ADA7726A3C4655DA4FBFC0E1108A8FD17B448A68554199C47D08FFB10D4B8
+SECP256K1_G: tuple[int, int] = (SECP256K1_GX, SECP256K1_GY)
+SECP256K1_H: int = 1
+
+# ---------------------------------------------------------------------------
+# Ed25519 — twisted Edwards curve: a*x^2 + y^2 ≡ 1 + d*x^2*y^2 (mod p)
+# Source: RFC 8032, Section 5.1
+# ---------------------------------------------------------------------------
+ED25519_P: int = 2**255 - 19
+ED25519_L: int = 2**252 + 27742317777372353535851937790883648493
+ED25519_A: int = -1
+# d = -121665 / 121666 (mod p)
+ED25519_D: int = 37095705934669439343138083508754565189542113879843219016388785533085940283555
+# Base point B = (Bx, By), where By = 4 / 5 (mod p) and Bx is the positive (even) root.
+ED25519_BX: int = 15112221349535400772501151409588531511454012693041857206046113283949847762202
+ED25519_BY: int = 46316835694926478169428394003475163141307993866256225615783033603165251855960
+ED25519_B: tuple[int, int] = (ED25519_BX, ED25519_BY)
+ED25519_H: int = 8
+
+# ---------------------------------------------------------------------------
+# NIST P-256 (secp256r1) — short Weierstrass curve: y^2 ≡ x^3 + a*x + b (mod p)
+# Source: FIPS 186-4 / RFC 6979 Appendix A.2.5 (used to validate RFC 6979 vectors)
+# ---------------------------------------------------------------------------
+P256_P: int = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
+P256_A: int = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFC
+P256_B: int = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+P256_N: int = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+P256_GX: int = 0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296
+P256_GY: int = 0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5
+P256_G: tuple[int, int] = (P256_GX, P256_GY)
+P256_H: int = 1

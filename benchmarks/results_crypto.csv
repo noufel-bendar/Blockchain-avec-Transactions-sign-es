@@ -1,0 +1,16 @@
+scheme,implementation,operation,iterations,warmup,mean_ms,stdev_ms
+ecdsa,scratch,keygen,200,5,14.636002,1.365637
+ecdsa,scratch,sign,200,5,15.114219,1.115740
+ecdsa,scratch,verify,200,5,47.629683,2.981044
+ecdsa,python-ecdsa,keygen,200,5,0.477575,0.030762
+ecdsa,python-ecdsa,sign,200,5,0.515256,0.029540
+ecdsa,python-ecdsa,verify,200,5,1.886757,0.084953
+ecdsa,cryptography,keygen,200,5,0.428981,0.078394
+ecdsa,cryptography,sign,200,5,0.406943,0.022379
+ecdsa,cryptography,verify,200,5,0.419967,0.112314
+eddsa,scratch,keygen,200,5,3.032001,0.384721
+eddsa,scratch,sign,200,5,5.782898,0.214687
+eddsa,scratch,verify,200,5,7.014750,0.643735
+eddsa,pynacl,keygen,200,5,0.029023,0.000610
+eddsa,pynacl,sign,200,5,0.030807,0.003639
+eddsa,pynacl,verify,200,5,0.089006,0.003380
